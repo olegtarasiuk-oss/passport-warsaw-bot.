@@ -4,6 +4,10 @@ on:
     - cron: '13,43 * * * *'
   workflow_dispatch:
     inputs:
+      setup_chat:
+        description: Send Chat ID to the Telegram user who sent /start
+        type: boolean
+        default: false
       test_telegram:
         description: Send a test Telegram notification
         type: boolean
@@ -28,4 +32,5 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SETUP_CHAT: ${{ inputs.setup_chat }}
           TEST_TELEGRAM: ${{ inputs.test_telegram }}
