@@ -28,6 +28,9 @@ def setup_chat():
     if not token:
         raise RuntimeError("Telegram token is not configured")
     try:
+        with urllib.request.urlopen("https://api.telegram.org/bot" + token + "/getMe", timeout=20) as response:
+            bot_name = json.load(response)["result"]["username"]
+        print("Connected bot: @" + bot_name)
         with urllib.request.urlopen("https://api.telegram.org/bot" + token + "/getUpdates", timeout=20) as response:
             result = json.load(response)
         if not result.get("ok"):
@@ -40,10 +43,10 @@ def setup_chat():
     for update in result.get("result", []):
         message = update.get("message", {})
         chat = message.get("chat", {})
-        if chat.get("type") == "private" and message.get("text", "").strip() == "/start":
+        if chat.get("type") == "private" and message.get("text", "").strip().split(" ", 1)[0].split("@", 1)[0] == "/start":
             chats.add(str(chat["id"]))
     if not chats:
-        raise RuntimeError("Send /start to the bot and run setup again")
+        raise RuntimeError("Send /start to @" + bot_name + " and run setup again")
     for chat in chats:
         notify("Ваш Chat ID: " + chat + "\nДодайте його як TELEGRAM_CHAT_ID у GitHub Secrets.", chat)
     print("Chat setup instructions delivered.")
