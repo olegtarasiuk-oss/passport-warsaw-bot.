@@ -8,9 +8,9 @@ from playwright.sync_api import sync_playwright
 URL = "https://warszawa.pasport.org.ua/solutions/e-queue"
 SERVICE = "Закордонний паспорт та (або) ID-картка"
 NO_SLOTS = "всі місця зайняті"
-def notify(message):
+def notify(message, chat_override=None):
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-    chat = os.environ.get("TELEGRAM_CHAT_ID", "")
+    chat = chat_override or os.environ.get("TELEGRAM_CHAT_ID", "")
     if not token or not chat:
         raise RuntimeError("Telegram secrets are not configured")
     data = json.dumps({"chat_id": chat, "text": message, "disable_web_page_preview": True}).encode()
@@ -21,6 +21,29 @@ def notify(message):
                 raise RuntimeError("Telegram rejected message")
     except Exception:
         raise RuntimeError("Telegram delivery failed") from None
+
+def setup_chat():
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    if not token:
+        raise RuntimeError("Telegram token is not configured")
+    try:
+        with urllib.request.urlopen("https://api.telegram.org/bot" + token + "/getUpdates", timeout=20) as response:
+            result = json.load(response)
+        if not result.get("ok"):
+            raise RuntimeError("Telegram setup failed")
+    except Exception:
+        raise RuntimeError("Telegram setup failed") from None
+    chats = set()
+    for update in result.get("result", []):
+        message = update.get("message", {})
+        chat = message.get("chat", {})
+        if chat.get("type") == "private" and message.get("text", "").strip() == "/start":
+            chats.add(str(chat["id"]))
+    if not chats:
+        raise RuntimeError("Send /start to the bot and run setup again")
+    for chat in chats:
+        notify("Ваш Chat ID: " + chat + "\nДодайте його як TELEGRAM_CHAT_ID у GitHub Secrets.", chat)
+    print("Chat setup instructions delivered.")
 
 def options(select):
     return select.locator("option").evaluate_all(
@@ -53,7 +76,9 @@ def check():
             browser.close()
 
 if __name__ == "__main__":
-    if os.environ.get("TEST_TELEGRAM") == "true":
+    if os.environ.get("SETUP_CHAT") == "true":
+        setup_chat()
+    elif os.environ.get("TEST_TELEGRAM") == "true":
         notify("✅ Бот підключено. Сповіщення працюють.")
     else:
         slots = check()
