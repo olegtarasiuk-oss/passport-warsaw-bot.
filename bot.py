@@ -1,6 +1,7 @@
 import os
 import json
 import urllib.request
+import urllib.error
 from datetime import datetime
 from zoneinfo import ZoneInfo
 from playwright.sync_api import sync_playwright
@@ -9,7 +10,7 @@ URL = "https://warszawa.pasport.org.ua/solutions/e-queue"
 SERVICE = "Закордонний паспорт та (або) ID-картка"
 NO_SLOTS = "всі місця зайняті"
 def notify(message, chat_override=None):
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     chat = chat_override or os.environ.get("TELEGRAM_CHAT_ID", "")
     if not token or not chat:
         raise RuntimeError("Telegram secrets are not configured")
@@ -23,7 +24,7 @@ def notify(message, chat_override=None):
         raise RuntimeError("Telegram delivery failed") from None
 
 def setup_chat():
-    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     if not token:
         raise RuntimeError("Telegram token is not configured")
     try:
@@ -31,8 +32,10 @@ def setup_chat():
             result = json.load(response)
         if not result.get("ok"):
             raise RuntimeError("Telegram setup failed")
-    except Exception:
-        raise RuntimeError("Telegram setup failed") from None
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"Telegram setup failed: HTTP {exc.code}. Check token if 401 or 404; webhook conflict if 409.") from None
+    except Exception as exc:
+        raise RuntimeError("Telegram connection failed: " + type(exc).__name__) from None
     chats = set()
     for update in result.get("result", []):
         message = update.get("message", {})
