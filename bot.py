@@ -1,0 +1,68 @@
+import os
+import json
+import urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo
+from playwright.sync_api import sync_playwright
+
+URL = "https://warszawa.pasport.org.ua/solutions/e-queue"
+SERVICE = "Закордонний паспорт та (або) ID-картка"
+NO_SLOTS = "всі місця зайняті"
+def notify(message):
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+    chat = os.environ.get("TELEGRAM_CHAT_ID", "")
+    if not token or not chat:
+        raise RuntimeError("Telegram secrets are not configured")
+    data = json.dumps({"chat_id": chat, "text": message, "disable_web_page_preview": True}).encode()
+    request = urllib.request.Request("https://api.telegram.org/bot" + token + "/sendMessage", data=data, headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            if not json.load(response).get("ok"):
+                raise RuntimeError("Telegram rejected message")
+    except Exception:
+        raise RuntimeError("Telegram delivery failed") from None
+
+def options(select):
+    return select.locator("option").evaluate_all(
+        "(items) => items.filter(x => x.value && !x.disabled && x.textContent.trim() !== '- Обрати -').map(x => ({value: x.value, label: x.textContent.trim()}))"
+    )
+
+def check():
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            page = browser.new_page(locale="uk-UA")
+            response = page.goto(URL, wait_until="domcontentloaded", timeout=45000)
+            if not response or response.status >= 400:
+                raise RuntimeError("Website unavailable")
+            page.locator("select#service").select_option(label=SERVICE, timeout=30000)
+            page.wait_for_function("""() => document.body.innerText.includes('всі місця зайняті') || Array.from(document.querySelectorAll('select#date option')).some(o => o.value && !o.disabled && o.textContent.trim() !== '- Обрати -')""", timeout=30000)
+            if NO_SLOTS in page.locator("body").inner_text():
+                return []
+            dates = options(page.locator("select#date"))
+            slots = []
+            for day in dates[:3]:
+                page.locator("select#date").select_option(day["value"])
+                page.wait_for_function("""() => document.body.innerText.includes('всі місця зайняті') || Array.from(document.querySelectorAll('select#time option')).some(o => o.value && !o.disabled && o.textContent.trim() !== '- Обрати -')""", timeout=30000)
+                if NO_SLOTS in page.locator("body").inner_text():
+                    continue
+                for time in options(page.locator("select#time")):
+                    slots.append((day["label"], time["label"]))
+            return slots
+        finally:
+            browser.close()
+
+if __name__ == "__main__":
+    if os.environ.get("TEST_TELEGRAM") == "true":
+        notify("✅ Бот підключено. Сповіщення працюють.")
+    else:
+        slots = check()
+        if slots:
+            checked = datetime.now(ZoneInfo("Europe/Warsaw")).strftime("%d.%m.%Y %H:%M")
+            lines = ["🟢 Вільні терміни — Варшава", SERVICE, "Перевірено: " + checked]
+            lines.extend(f"{day} — {time}" for day, time in slots[:25])
+            lines.append(URL)
+            notify("\n".join(lines))
+            print("Confirmed slots; notification delivered.")
+        else:
+            print("No available slots.")
