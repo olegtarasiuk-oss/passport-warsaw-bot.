@@ -62,8 +62,11 @@ def check():
         try:
             page = browser.new_page(locale="uk-UA")
             response = page.goto(URL, wait_until="domcontentloaded", timeout=45000)
-            if not response or response.status >= 400:
-                raise RuntimeError("Website unavailable")
+            if response is None:
+                raise RuntimeError("Website returned no HTTP response")
+            print(f"Appointment page HTTP status: {response.status}")
+            if response.status >= 400:
+                raise RuntimeError(f"Website unavailable: HTTP {response.status}. Availability unknown.")
             page.locator("select#service").select_option(label=SERVICE, timeout=30000)
             page.wait_for_function("""() => document.body.innerText.includes('всі місця зайняті') || Array.from(document.querySelectorAll('select#date option')).some(o => o.value && !o.disabled && o.textContent.trim() !== '- Обрати -')""", timeout=30000)
             if NO_SLOTS in page.locator("body").inner_text():
